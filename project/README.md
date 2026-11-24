@@ -61,3 +61,16 @@ Stop teleoperation before running the autonomous controller.
 - Some LiDAR points near the rover require further investigation.
 
 **Next:** Test the remaining training worlds and implement the Level 1 corridor controller.
+
+### 24/11/2026 – Level 1 Development
+
+- Implemented and tested LiDAR processing based on Session 6.
+- Implemented and tested velocity publishing based on Session 5.
+- Verified move commands.
+- Implemented PID-based corridor centering with configurable gains.
+- Successfully tested initial autonomous navigation in maze_1.
+- The rover followed the corridor and stopped near a corner.
+
+Initially decided parameters: Kp = 1.0, Ki = 0.0, Kd = 0.0, linear velocity = 0.2 m/s.
+
+**Next:** Implement corner detection and 90-degree turns using IMU feedback, tune the PID controller and validate navigation in all three training worlds.
