@@ -1,4 +1,5 @@
 import math
+import time
 
 import rclpy
 from geometry_msgs.msg import Twist
@@ -11,7 +12,13 @@ TEST_ANGULAR_SPEED = 0.3
 LINEAR_SPEED = 0.2
 MAX_ANGULAR_SPEED = 0.4
 FRONT_STOP_DISTANCE = 0.8
-SCAN_TIMEOUT = 0.5
+SCAN_TIMEOUT = 1.0
+TURN_SPEED = 0.4
+CLEAR_DISTANCE = 1.5
+SIDE_LIMIT = 1.0
+AVOID_DISTANCE = 1.2
+AVOID_OFFSET = 0.6
+SPACE_LIMIT = 3.0
 
 
 class CorridorController(Node):
@@ -20,6 +27,9 @@ class CorridorController(Node):
         self.left_distance = math.inf
         self.front_distance = math.inf
         self.right_distance = math.inf
+        self.left_space = 0.0
+        self.right_space = 0.0
+        self.turn_direction = 0
         self.scan_subscription = self.create_subscription(
             LaserScan,
             '/scan',
@@ -32,7 +42,7 @@ class CorridorController(Node):
         self.declare_parameter('autonomous', False)
         self.declare_parameter('kp', 1.0)
         self.declare_parameter('ki', 0.0)
-        self.declare_parameter('kd', 0.0)
+        self.declare_parameter('kd', 1.0)
         self.reset_pid()
 
         test_motion = self.get_parameter('test_motion').value
@@ -84,6 +94,23 @@ class CorridorController(Node):
 
         return nearest
 
+    def get_average_distance(self, scan, start_angle_deg, end_angle_deg):
+        start = math.radians(start_angle_deg)
+        end = math.radians(end_angle_deg)
+        total = 0.0
+        count = 0
+
+        for index, distance in enumerate(scan.ranges):
+            angle = scan.angle_min + index * scan.angle_increment
+
+            if start <= angle <= end:
+                if not math.isfinite(distance) or distance > SPACE_LIMIT:
+                    distance = SPACE_LIMIT
+                total += distance
+                count += 1
+
+        return total / count if count else 0.0
+
     @staticmethod
     def format_distance(distance):
         if math.isfinite(distance):
@@ -91,9 +118,12 @@ class CorridorController(Node):
         return 'no valid reading'
 
     def process_scan(self, scan):
-        self.left_distance = self.get_sensor_distance(scan, 30, 90)
-        self.front_distance = self.get_sensor_distance(scan, -30, 30)
-        self.right_distance = self.get_sensor_distance(scan, -90, -30)
+        self.last_scan_time = time.monotonic()
+        self.left_distance = self.get_sensor_distance(scan, 10, 90)
+        self.front_distance = self.get_sensor_distance(scan, -10, 10)
+        self.right_distance = self.get_sensor_distance(scan, -90, -10)
+        self.left_space = self.get_average_distance(scan, 20, 70)
+        self.right_space = self.get_average_distance(scan, -70, -20)
 
         self.get_logger().info(
             f'LEFT: {self.format_distance(self.left_distance)} | '
@@ -101,7 +131,10 @@ class CorridorController(Node):
             f'RIGHT: {self.format_distance(self.right_distance)}'
         )
         if self.autonomous_enabled:
-            self.pid_control(scan)
+            if self.turn_direction != 0:
+                self.turn_control()
+            else:
+                self.pid_control(scan)
 
     def reset_pid(self):
         self.integral_error = 0.0
@@ -115,26 +148,42 @@ class CorridorController(Node):
     def check_scan_timeout(self):
         if self.last_scan_time is None:
             return
-        current_time = self.get_clock().now().nanoseconds * 1e-9
-        if (
-            current_time < self.last_scan_time
-            or current_time - self.last_scan_time > SCAN_TIMEOUT
-        ):
+        if time.monotonic() - self.last_scan_time > SCAN_TIMEOUT:
             self.stop()
+
+    def start_turn(self):
+        self.stop()
+        self.turn_direction = (
+            1 if self.left_space >= self.right_space else -1
+        )
+        self.get_logger().info(
+            f'Path blocked, turning {"left" if self.turn_direction > 0 else "right"}'
+        )
+
+    def turn_control(self):
+        if self.front_distance > CLEAR_DISTANCE:
+            self.turn_direction = 0
+            self.stop()
+            self.get_logger().info('Path clear')
+            return
+        self.publish_velocity(0.0, self.turn_direction * TURN_SPEED)
 
     def pid_control(self, scan):
         scan_time = scan.header.stamp.sec + scan.header.stamp.nanosec * 1e-9
-        self.last_scan_time = scan_time
-        if (
-            not all(math.isfinite(distance) for distance in (
-                self.left_distance, self.front_distance, self.right_distance
-            ))
-            or self.front_distance <= FRONT_STOP_DISTANCE
-        ):
-            self.stop()
+        if self.front_distance <= FRONT_STOP_DISTANCE:
+            self.start_turn()
             return
 
-        error = self.left_distance - self.right_distance
+        error = (
+            min(self.left_distance, SIDE_LIMIT)
+            - min(self.right_distance, SIDE_LIMIT)
+        )
+        if self.front_distance < AVOID_DISTANCE:
+            if self.left_space >= self.right_space:
+                error += AVOID_OFFSET
+            else:
+                error -= AVOID_OFFSET
+
         kp = self.get_parameter('kp').value
         ki = self.get_parameter('ki').value
         kd = self.get_parameter('kd').value
