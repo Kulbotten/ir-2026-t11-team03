@@ -71,6 +71,7 @@ Stop teleoperation before running the autonomous controller.
 - Successfully tested initial autonomous navigation in maze_1.
 - The rover followed the corridor and stopped near a corner.
 
-Initially decided parameters: Kp = 1.0, Ki = 0.0, Kd = 0.0, linear velocity = 0.2 m/s.
+Parameters: Kp = 1.0, Ki = 0.0, Kd = 1.0, linear velocity = 0.2 m/s.
 
-**Next:** Implement corner detection and 90-degree turns using IMU feedback, tune the PID controller and validate navigation in all three training worlds.
+** Results
+https://github.com/user-attachments/assets/8e08bd99-bb23-4927-932a-c6f6f2c3124f
