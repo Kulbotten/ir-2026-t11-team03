@@ -302,4 +302,8 @@ Keep the keyboard focus on the teleop terminal. Press `i` to move forward,
 
 ## Project
 
-The project has not yet been defined.
+### The Phoenyx-I Mars Mission
+
+The final project is an autonomous ROS 2 controller for the Phoenyx-I rover. The rover navigates corridors with 90-degree corners (Level 1) and avoids rocks (Level 2) using LiDAR and PID control.
+
+See [project/README.md](project/README.md) for the full description, instructions and results.
